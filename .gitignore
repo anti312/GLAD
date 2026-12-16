@@ -1,0 +1,17 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# AGENT File
+AGENTS.md
+
+# MovieLens-1M source data
+/data/raw/ml1m/
+/data/processed/ml1m/
