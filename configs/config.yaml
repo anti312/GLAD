@@ -1,0 +1,53 @@
+experiment:
+  name: freedom_ml1m
+  seed: 42
+  device: cuda
+
+dataset:
+  name: ml1m
+  path: data/processed/ml1m
+  train: train.tsv
+  validation: val.tsv
+  test: test.tsv
+  visual_features: vit_cls.npy
+  textual_features: all-mpnet-base-v2.npy
+  implicit_feedback: true
+
+model:
+  name: FREEDOM
+  embedding_size: 64
+  feat_embed_dim: 64
+  n_ui_layers: 2
+  n_mm_layers: 1
+  knn_k: 10
+  mm_image_weight: 0.1
+  dropout: 0.8
+  reg_weight: 0.0001
+
+training:
+  epochs: 200
+  batch_size: 2048
+  optimizer: adam
+  learning_rate: 0.001
+  weight_decay: 0.0
+  negative_samples: 1
+  precision: float32
+
+early_stopping:
+  metric: NDCG@20
+  mode: max
+  patience: 20
+  min_delta: 0.0
+  eval_every: 1
+
+evaluation:
+  metrics: [Recall, NDCG]
+  top_k: [10, 20]
+  batch_size: 256
+  full_ranking: true
+
+output:
+  artifacts_dir: artifacts/freedom
+  experiments_dir: experiments/freedom
+  save_best: true
+  save_last: true

@@ -15,3 +15,7 @@ AGENTS.md
 # MovieLens-1M source data
 /data/raw/ml1m/
 /data/processed/ml1m/
+
+/external/MMRec/
+/artifacts/freedom/
+/experiments/freedom/
