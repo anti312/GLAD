@@ -21,10 +21,11 @@ class Interactions:
 
     def read(self, path, seen=None):
         data = np.loadtxt(path, dtype=np.int64, skiprows=1, ndmin=2)
-        users, items, _, timestamps = data.T
+        users, items, _, timestamps = data.T  # traspose
         if timestamps.min() <= self.last_time:
             raise ValueError(f"Overlapping time periods at {path}")
         self.last_time = timestamps.max()
+        # cration of the user-item matrix
         matrix = sparse.csr_matrix((np.ones(len(users), np.float32), (users, items)),
                                    shape=self.shape)
         if matrix.nnz != len(users) or (seen is not None and matrix.multiply(seen).nnz):
@@ -33,7 +34,7 @@ class Interactions:
             counts = np.diff(matrix.indptr)
             if counts.min() == 0 or counts.max() == self.shape[1] or not matrix.sum(axis=0).all():
                 raise ValueError("Train must cover all IDs and leave negatives for each user")
-            self.train = matrix
+            self.train = matrix  # set train matrix
             self.pairs = data[:, :2].copy()
         return matrix
 
