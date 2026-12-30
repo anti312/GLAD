@@ -15,8 +15,7 @@ from models.freedom import FREEDOM
 class Teacher(FREEDOM):
     def __init__(self, config, dataset, root):
         data = config["dataset"]
-        self.graphs = {}
-        # Isolate MMRec's parameter-only cache so every run captures both graphs.
+        # Isolate MMRec's adjacency cache for each teacher run.
         with TemporaryDirectory() as cache:
             options = {
                 **config["model"],
@@ -30,7 +29,6 @@ class Teacher(FREEDOM):
             }
             super().__init__(options, dataset)
         self.mm_adj = self.mm_adj.coalesce()
-        self.graphs["multimodal"] = self.mm_adj
         self.to(self.device)
 
     def get_norm_adj_mat(self):
@@ -49,9 +47,7 @@ class Teacher(FREEDOM):
         if (features.norm(dim=1) == 0).any():
             raise ValueError("Zero feature vector in KNN input")
         indices, graph = super().get_knn_adj_mat(features)
-        name = "visual" if features.data_ptr() == self.image_embedding.weight.data_ptr() else "textual"
-        self.graphs[name] = graph.coalesce()
-        return indices, self.graphs[name]
+        return indices, graph.coalesce()
 
     def pre_epoch_processing(self):
         super().pre_epoch_processing()
@@ -62,9 +58,7 @@ class Teacher(FREEDOM):
 def export_teacher(model, directory):
     model.eval().requires_grad_(False)
     embeddings = directory / "embeddings"
-    graphs = directory / "graphs"
     embeddings.mkdir(exist_ok=True)
-    graphs.mkdir(exist_ok=True)
     users, items = model(model.norm_adj)
     for name, tensor in (("user", users), ("item", items)):
         if not torch.isfinite(tensor).all():
@@ -78,16 +72,4 @@ def export_teacher(model, directory):
     sample = torch.arange(min(len(users), 128), device=model.device)
     torch.testing.assert_close(saved_users[sample] @ saved_items.T, model.full_sort_predict((sample,)))
 
-    for name, adj in model.graphs.items():
-        indices = adj.indices().cpu().numpy()
-        matrix = sparse.csr_matrix((adj.values().cpu().numpy(), tuple(indices)), shape=adj.shape)
-        sparse.save_npz(graphs / f"{name}_graph.npz", matrix)
-    visual, textual, combined = [
-        sparse.load_npz(graphs / f"{name}_graph.npz")
-        for name in ("visual", "textual", "multimodal")
-    ]
-    weight = model.mm_image_weight
-    delta = combined - (weight * visual + (1 - weight) * textual)
-    if abs(delta).max() > 1e-6:
-        raise ValueError("Exported graphs differ from FREEDOM adjacency")
     return users, items
