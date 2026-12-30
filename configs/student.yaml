@@ -1,0 +1,53 @@
+experiment:
+  name: glad_geometry_ml1m
+  seed: 42
+  device: cuda
+
+dataset:
+  path: data/processed/ml1m
+  train: train.tsv
+  validation: val.tsv
+  test: test.tsv
+
+teacher:
+  run_id: freedom_ml1m-20261222T165206090669Z
+  artifacts_dir: artifacts/freedom
+  embedding_size: 64
+
+student:
+  embedding_size: 16
+  initialization: xavier_uniform
+
+training:
+  epochs: 200
+  batch_size: 2048
+  optimizer: adam
+  learning_rate: 0.001
+  weight_decay: 0.0
+  negative_samples: 1
+
+distillation:
+  lambda_emb: 0.1
+  lambda_ii: 0.1
+  lambda_ui: 0.1
+  k: 20
+  eps: 1.0e-8
+
+early_stopping:
+  metric: NDCG@20
+  patience: 20
+  min_delta: 0.0
+  eval_every: 1
+
+evaluation:
+  metrics: [Recall, NDCG]
+  top_k: [10, 20]
+  batch_size: 256
+  full_ranking: true
+
+ablation:
+  variants: [bpr_mf, emb_kd, glad_ii, glad_ui, glad_hybrid]
+
+output:
+  artifacts_dir: artifacts/students
+  experiments_dir: experiments/students
