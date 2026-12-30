@@ -1,6 +1,10 @@
-# GLAD
+<p align="center">
+  <img src="docs/glad_logo.png" alt="GLAD logo" width="220">
+</p>
 
-**Geometry-preserving Local Attentive Distillation** investigates whether a small recommender can preserve the neighborhoods learned by a multimodal teacher. The target student is a 16-dimensional BPR matrix factorization model that scores users and movies with a dot product using only their IDs.
+<h1 align="center">GLAD</h1>
+
+**Geometry-preserving Local Alignment Distillation** investigates whether a small recommender can preserve the neighborhoods learned by a multimodal teacher. The target student is a 16-dimensional BPR matrix factorization model that scores users and movies with a dot product using only their IDs.
 
 The pipeline includes MovieLens-1M preprocessing, FREEDOM training and export, student training, and a five-variant ablation study.
 
