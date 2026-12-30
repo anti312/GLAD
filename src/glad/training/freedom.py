@@ -1,4 +1,3 @@
-import csv
 import logging
 import random
 import time
@@ -8,6 +7,7 @@ import torch
 
 from glad.datasets.ml1m import sample_negatives
 from glad.evaluation.ranking import evaluate
+from glad.training.checkpoints import load_checkpoint, save_checkpoint, write_history
 
 
 def train_epoch(model, optimizer, data, rng, batch_size):
@@ -27,27 +27,6 @@ def train_epoch(model, optimizer, data, rng, batch_size):
     if not np.isfinite(mean):
         raise FloatingPointError("Nonfinite training loss")
     return mean
-
-
-def save_checkpoint(path, state):
-    temp = path.with_suffix(".tmp")
-    torch.save(state, temp)
-    temp.replace(path)
-
-
-def load_checkpoint(path, model, fingerprint):
-    state = torch.load(path, map_location="cpu", weights_only=True)
-    if state["fingerprint"] != fingerprint:
-        raise ValueError("Training inputs or configuration changed since checkpoint")
-    model.load_state_dict(state["model"])
-    return state
-
-
-def write_history(path, history):
-    with path.open("w", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=history[0])
-        writer.writeheader()
-        writer.writerows(history)
 
 
 def fit(model, data, validation, config, checkpoints, logs, fingerprint, resume):
