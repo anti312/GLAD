@@ -108,11 +108,14 @@ def run(config, smoke, resume):
             shutil.copyfile(root / name, artifacts / "mappings" / name)
     checkpoints = artifacts / "checkpoints"
     checkpoints.mkdir(exist_ok=True)
+
+    # Dataset setup + training
+
     data = Interactions(root)
     train = data.read(root / dataset["train"])
     val = data.read(root / dataset["validation"], train)
     model = Teacher(config, data, root)
-    history, best = fit(model, data, val, config, checkpoints, logs, fingerprint, resume)  #TODO Training loop - studiare + eseguire
+    history, best = fit(model, data, val, config, checkpoints, logs, fingerprint, resume) #Training loop
     embeddings = export_teacher(model, artifacts)
     evaluation = config["evaluation"]
     scores = evaluate(embeddings, val, train, evaluation)
