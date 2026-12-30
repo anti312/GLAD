@@ -147,10 +147,13 @@ uv run python scripts/train_student.py --variant glad_hybrid
 uv run python scripts/run_ablation.py
 ```
 
-Each command accepts `--config PATH`. Relational variants automatically build or
-reuse the neighborhood cache. Single runs stop after validation and export.
-The study trains each of the five variants once with the same seed. It selects
+Each command accepts `--config PATH`. Set `experiment.seeds` in
+`configs/student.yaml` to a list of distinct seeds. The default
+`[42, 43, 44, 45, 46]` trains all five variants per seed for 25 runs.
+The split, teacher and cached neighborhoods stay fixed. The study selects
 all checkpoints by validation NDCG@20 before opening the test split.
+Each invocation starts a new study. Use `[42]` for a single-seed study.
+`train_student.py` uses only the first seed and stops after validation and export.
 
 | Variant | Objective added to BPR |
 | --- | --- |
@@ -169,11 +172,19 @@ Set `lambda_ii` or `lambda_ui` to zero to disable the corresponding loss.
 
 `src/glad/distillation/losses.py` contains the objectives. Epoch histories
 record unweighted components and the weighted total. Only the two exported
-embedding tables in `artifacts/students/<study_id>/<variant>/embeddings/` are
-needed for inference.
+embedding tables in `artifacts/students/<study_id>/seed_<seed>/<variant>/embeddings/`
+are needed for inference.
 
-Find the CSV, JSON and comparison plot under `experiments/students/<study_id>/`.
-The report includes cached FREEDOM and a truncated SVD of its scores.
+Multi-seed studies write three files under `experiments/students/<study_id>/`.
+
+- `all_results.csv` lists each student run. FREEDOM and SVD are evaluated
+  once each and have a blank seed.
+- `aggregated_results.csv` reports means and sample standard deviations across
+  seeds for each model. Fixed references have a blank standard deviation.
+- `aggregated_comparison.png` plots Recall@20 and NDCG@20 with error bars.
+
+Each `seed_<seed>/` subdirectory contains the individual reports.
+Single-seed studies omit this directory level for both reports and artifacts.
 `selection.json` records the validation scores of the selected checkpoints.
 The comparisons CSV gives signed changes for each geometry versus the other
 models in raw units and as percentages of the reference. Memory

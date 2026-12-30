@@ -1,6 +1,6 @@
 experiment:
   name: glad_geometry_ml1m
-  seed: 42
+  seeds: [42, 43, 44, 45, 46]
   device: cuda
 
 dataset:
