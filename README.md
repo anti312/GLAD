@@ -4,11 +4,39 @@
 
 <h1 align="center">GLAD</h1>
 
-**Geometry-preserving Local Alignment Distillation** investigates whether a small recommender can preserve the neighborhoods learned by a multimodal teacher. The target student is a 16-dimensional BPR matrix factorization model that scores users and movies with a dot product using only their IDs.
+<p align="center">
+  <strong>Geometry-preserving Local Alignment Distillation</strong>
+</p>
 
-The pipeline includes MovieLens-1M preprocessing, FREEDOM training and export, student training, and a five-variant ablation study.
+<p align="center">
+  <img src="https://img.shields.io/badge/Python-3.12-3776AB?logo=python&amp;logoColor=white" alt="Python 3.12">
+  <img src="https://img.shields.io/badge/PyTorch-2.9.1-EE4C2C?logo=pytorch&amp;logoColor=white" alt="PyTorch 2.9.1">
+  <img src="https://img.shields.io/badge/Dataset-MovieLens--1M-087F72" alt="Dataset MovieLens-1M">
+</p>
+
+Can a 16-dimensional recommender preserve the local neighborhoods learned by a
+64-dimensional multimodal teacher? GLAD studies this question on MovieLens-1M
+by training BPR-MF students to match how FREEDOM relates movies to one another
+and to users.
+
+## At a glance
+
+| | FREEDOM teacher | BPR-MF students |
+| --- | --- | --- |
+| Training inputs | Interactions, posters and plots | Interactions and optional teacher supervision |
+| Dimensions per user or movie | 64 | 16 |
+| Inference | Dot product of cached embeddings | Dot product of ID embeddings |
+| Embedding memory | 2.04 MiB | 0.51 MiB |
+
+The students use **75% less memory** for the two float32 embedding tables
+covering 5,399 users and 2,977 movies. Projections and neighborhood caches
+are only needed during training.
 
 ## Research approach
+
+<p align="center">
+  <img src="docs/glad_architecture.svg" width="720" alt="GLAD-Hybrid combines BPR with embedding alignment and two local geometry losses to train a 16D student for ID-only recommendations.">
+</p>
 
 FREEDOM combines user–movie interactions with poster and plot embeddings. The training pipeline exports the teacher's final 64-dimensional representations for users and movies.
 
@@ -22,6 +50,62 @@ The student objective is
 $$
 \mathcal{L} = \mathcal{L}_{\mathrm{BPR}} + \lambda_{\mathrm{emb}}\mathcal{L}_{\mathrm{emb}} + \lambda_{\mathrm{II}}\mathcal{L}_{\mathrm{II}} + \lambda_{\mathrm{UI}}\mathcal{L}_{\mathrm{UI}}.
 $$
+
+### SVD reference
+
+**SVD-16** approximates FREEDOM's user–movie dot-product scores at the same
+dimension as the students. The [implementation](src/glad/baselines/svd.py)
+uses QR decompositions of both embedding tables and runs SVD on a 64 × 64
+matrix. This avoids building the full 5,399 × 2,977 score matrix. SVD-16
+serves only as an external reference.
+
+### Ablation matrix
+
+Each row uses the same split, embedding dimension and ranking protocol.
+Comparing the last three rows with EmbKD isolates the effect of adding
+each neighborhood loss separately or both together.
+
+| Student | CLI variant | BPR | EmbKD | Item–item | User–item |
+| --- | --- | :---: | :---: | :---: | :---: |
+| BPR-MF | `bpr_mf` | ✓ | — | — | — |
+| BPR-MF + EmbKD | `emb_kd` | ✓ | ✓ | — | — |
+| GLAD-II | `glad_ii` | ✓ | ✓ | ✓ | — |
+| GLAD-UI | `glad_ui` | ✓ | ✓ | — | ✓ |
+| GLAD-Hybrid | `glad_hybrid` | ✓ | ✓ | ✓ | ✓ |
+
+## MovieLens-1M results
+
+Among the five students, **GLAD-UI** had the highest mean Recall at both
+cutoffs and **GLAD-Hybrid** had the highest mean NDCG. Both external
+references scored higher than all students on all four metrics.
+
+| Model | Recall@10 ↑ | Recall@20 ↑ | NDCG@10 ↑ | NDCG@20 ↑ |
+| --- | ---: | ---: | ---: | ---: |
+| BPR-MF | 0.05267 ± 0.00172 | 0.08814 ± 0.00156 | 0.28144 ± 0.00276 | 0.26211 ± 0.00215 |
+| BPR-MF + EmbKD | 0.05294 ± 0.00191 | 0.08846 ± 0.00194 | 0.28387 ± 0.00167 | 0.26400 ± 0.00145 |
+| GLAD-II | 0.05296 ± 0.00110 | 0.08877 ± 0.00045 | 0.28576 ± 0.00089 | 0.26613 ± 0.00087 |
+| GLAD-UI | **0.05434** ± 0.00135 | **0.08997** ± 0.00216 | 0.28589 ± 0.00287 | 0.26595 ± 0.00198 |
+| GLAD-Hybrid | 0.05403 ± 0.00099 | 0.08925 ± 0.00058 | **0.28685** ± 0.00193 | **0.26668** ± 0.00130 |
+| FREEDOM | 0.05621 | 0.09191 | 0.29261 | 0.27244 |
+| SVD-16 | 0.05643 | 0.09194 | 0.29266 | 0.27253 |
+
+Student scores are test means ± sample standard deviations across seeds
+42, 43, 44, 45 and 46. **Bold** marks the highest student mean in each
+column. FREEDOM and SVD-16 were each evaluated once.
+
+<details>
+<summary>Study configuration and per-seed results</summary>
+
+Study `glad_geometry_ml1m-20261230T140654271614Z` used the
+[default student configuration](configs/student.yaml) with 20 neighbors
+for both geometries and a weight of 0.1 for each enabled distillation loss.
+All 25 student runs used the same FREEDOM export and chronological split.
+Validation NDCG@20 determined the checkpoint for each run before test evaluation.
+
+The [per-seed results](docs/ml1m_results.csv) include ranking metrics,
+selected epochs, embedding memory and latency for batches of 1 and 256 users.
+
+</details>
 
 ## Set up the environment
 
@@ -155,13 +239,7 @@ all checkpoints by validation NDCG@20 before opening the test split.
 Each invocation starts a new study. Use `[42]` for a single-seed study.
 `train_student.py` uses only the first seed and stops after validation and export.
 
-| Variant | Objective added to BPR |
-| --- | --- |
-| `bpr_mf` | None |
-| `emb_kd` | Projected embedding alignment |
-| `glad_ii` | Embedding alignment and item–item geometry |
-| `glad_ui` | Embedding alignment and user–item geometry |
-| `glad_hybrid` | Embedding alignment and both geometries |
+See the [ablation matrix](#ablation-matrix) for the losses enabled by each variant.
 
 The II cache excludes each source item. The UI cache searches the entire
 catalog using each user's teacher embedding, including items whose numeric
