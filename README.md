@@ -2,21 +2,21 @@
 
 **Geometry-preserving Local Attentive Distillation** investigates whether a small recommender can preserve the neighborhoods learned by a multimodal teacher. The target student is a 16-dimensional BPR matrix factorization model that scores users and movies with a dot product using only their IDs.
 
-**Project status** · MovieLens-1M preprocessing, FREEDOM training, evaluation and teacher export are implemented. Student training and distillation are planned.
+The pipeline includes MovieLens-1M preprocessing, FREEDOM training and export, student training, and a five-variant ablation study.
 
 ## Research approach
 
-FREEDOM combines user–movie interactions with poster and plot embeddings. The training pipeline exports the teacher's final 64-dimensional representations and its separate visual and textual graphs.
+FREEDOM combines user–movie interactions with poster and plot embeddings. The training pipeline exports the teacher's final 64-dimensional representations for users and movies.
 
-GLAD will use these exports for two training objectives:
+GLAD uses these exports for two training objectives.
 
 - **Embedding alignment** projects student representations into the teacher space and compares normalized vectors, using separate projections for users and movies.
-- **Local alignment** compares cosine similarities within each movie's nearest neighbors. Attention favors high teacher similarity, higher neighbor rank and edges shared by both modality graphs.
+- **Local alignment** matches teacher cosine similarities for item–item (II) and user–item (UI) pairs. The local loss averages squared cosine errors uniformly over the K neighbors of each anchor.
 
-The intended student objective is
+The student objective is
 
 $$
-\mathcal{L} = \mathcal{L}_{\mathrm{BPR}} + \lambda_{\mathrm{emb}}\mathcal{L}_{\mathrm{emb}} + \lambda_{\mathrm{local}}\mathcal{L}_{\mathrm{local}}.
+\mathcal{L} = \mathcal{L}_{\mathrm{BPR}} + \lambda_{\mathrm{emb}}\mathcal{L}_{\mathrm{emb}} + \lambda_{\mathrm{II}}\mathcal{L}_{\mathrm{II}} + \lambda_{\mathrm{UI}}\mathcal{L}_{\mathrm{UI}}.
 $$
 
 ## Set up the environment
@@ -128,8 +128,50 @@ Metrics, logs and learning curves are in `experiments/freedom/<run_id>/`. For di
 | --- | --- |
 | `checkpoints/` | Best validation checkpoint and latest training state |
 | `embeddings/` | Final float32 user and item matrices in inference order |
-| `graphs/` | Visual, textual and combined graphs in SciPy CSR format |
 | `mappings/` | User and movie IDs corresponding to embedding rows |
 | `config.yaml`, `metadata.json` | Effective configuration, input checksums, versions and selected epoch |
 
-Load graphs with `scipy.sparse.load_npz`. Each row identifies a source movie and each column a neighbor. The directed graphs retain FREEDOM's self-loops. Exclude the source movie when constructing GLAD neighborhoods.
+## Train BPR-MF and run the ablation study
+
+Set `teacher.run_id` in `configs/student.yaml` to a completed FREEDOM export.
+Run any of the following commands from the repository root.
+
+```powershell
+uv run python scripts/prepare_neighborhoods.py
+uv run python scripts/train_student.py --variant bpr_mf
+uv run python scripts/train_student.py --variant glad_hybrid
+uv run python scripts/run_ablation.py
+```
+
+Each command accepts `--config PATH`. Relational variants automatically build or
+reuse the neighborhood cache. Single runs stop after validation and export.
+The study trains each of the five variants once with the same seed. It selects
+all checkpoints by validation NDCG@20 before opening the test split.
+
+| Variant | Objective added to BPR |
+| --- | --- |
+| `bpr_mf` | None |
+| `emb_kd` | Projected embedding alignment |
+| `glad_ii` | Embedding alignment and item–item geometry |
+| `glad_ui` | Embedding alignment and user–item geometry |
+| `glad_hybrid` | Embedding alignment and both geometries |
+
+The II cache excludes each source item. The UI cache searches the entire
+catalog using each user's teacher embedding, including items whose numeric
+ID matches the user ID. Both use cosine similarity and break ties by item ID.
+Set the shared neighborhood size with `distillation.k`. The optional
+`distillation.ii.k` and `distillation.ui.k` settings override it per geometry.
+Set `lambda_ii` or `lambda_ui` to zero to disable the corresponding loss.
+
+`src/glad/distillation/losses.py` contains the objectives. Epoch histories
+record unweighted components and the weighted total. Only the two exported
+embedding tables in `artifacts/students/<study_id>/<variant>/embeddings/` are
+needed for inference.
+
+Find the CSV, JSON and comparison plot under `experiments/students/<study_id>/`.
+The report includes cached FREEDOM and a truncated SVD of its scores.
+`selection.json` records the validation scores of the selected checkpoints.
+The comparisons CSV gives signed changes for each geometry versus the other
+models in raw units and as percentages of the reference. Memory
+counts the two embedding tables. Latency measures full scoring and top-20
+selection in milliseconds per batch, after 50 warmups and over 200 timed calls.
