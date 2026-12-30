@@ -1,3 +1,4 @@
+import csv
 import math
 import sys
 import unittest
@@ -17,6 +18,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from glad.baselines.svd import truncated_factors
 from glad.distillation.losses import bpr_loss, embedding_kd_loss, local_kd_loss, student_loss
 from glad.distillation.neighborhoods import build_neighborhood, prepare_neighborhood
+from glad.evaluation.study_report import aggregate
 from glad.training.student import VARIANTS, epoch_triples, geometric_targets, initialize, load_tables
 from glad.training.study import read_config, run
 
@@ -129,16 +131,34 @@ class StudentTests(unittest.TestCase):
         torch.testing.assert_close(left @ right.T, (a[:, :2] * s[:2]) @ b[:2])
 
     def test_interrupted_study_never_opens_test(self):
+        self.config["experiment"]["seeds"] = [42, 43]
         with patch("glad.training.study.Interactions") as data, \
                 patch("glad.training.study.load_teacher"), \
                 patch("glad.training.study.prepare_neighborhood"), \
+                patch.object(Path, "write_text"), \
                 patch("glad.training.study.fit_student") as fit:
-            fit.side_effect = [{}] * (len(VARIANTS) - 1) + [RuntimeError("interrupted")]
+            fit.side_effect = [{}] * (2 * len(VARIANTS) - 1) + [RuntimeError("interrupted")]
             with self.assertRaisesRegex(RuntimeError, "interrupted"):
                 run(self.config)
-            self.assertEqual([call.args[1] for call in fit.call_args_list], list(VARIANTS))
+            calls = [(call.args[0]["experiment"]["seed"], call.args[1]) for call in fit.call_args_list]
+            self.assertEqual(calls, [(seed, name) for seed in (42, 43) for name in VARIANTS])
             reads = data.return_value.read.call_args_list
             self.assertEqual([call.args[0].name for call in reads], ["train.tsv", "val.tsv"])
+
+    def test_seed_summary_uses_sample_std_and_fixed_references(self):
+        students = [{"seed": seed, "model": "glad_ui", "Recall@20": score}
+                    for seed, score in [(42, 0.1), (43, 0.3)]]
+        references = [{"model": "freedom", "Recall@20": 0.4}]
+        with TemporaryDirectory() as tmp, patch("glad.evaluation.study_report.plot"):
+            aggregate(students, references, Path(tmp))
+            with (Path(tmp) / "all_results.csv").open() as stream:
+                self.assertEqual([row["seed"] for row in csv.DictReader(stream)], ["42", "43", ""])
+            with (Path(tmp) / "aggregated_results.csv").open() as stream:
+                student, reference = csv.DictReader(stream)
+            self.assertAlmostEqual(float(student["Recall@20_mean"]), 0.2)
+            self.assertAlmostEqual(float(student["Recall@20_std"]), math.sqrt(0.02))
+            self.assertEqual(reference["n_runs"], "1")
+            self.assertEqual(reference["Recall@20_std"], "")
 
     def test_single_run_restores_best_without_test_file(self):
         with TemporaryDirectory() as tmp:

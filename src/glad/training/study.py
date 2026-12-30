@@ -11,12 +11,20 @@ from glad.distillation.neighborhoods import (
 )
 from glad.evaluation.efficiency import benchmark
 from glad.evaluation.ranking import evaluate
-from glad.evaluation.study_report import report
+from glad.evaluation.study_report import aggregate, report
 from glad.training.student import GEOMETRIES, VARIANTS, fit_student, load_tables
 
 
 def read_config(path):
     config = yaml.safe_load(path.read_text(encoding="utf-8"))
+    experiment = config["experiment"]
+    seeds = experiment.get("seeds", [experiment.get("seed")])
+    if (not isinstance(seeds, list) or not seeds
+            or any(type(seed) is not int or not 0 <= seed < 2**64 for seed in seeds)
+            or len(set(seeds)) != len(seeds)):
+        raise ValueError("experiment.seeds must be a nonempty list of distinct unsigned 64-bit integers")
+    # Single-variant training and latency benchmarks use the first seed.
+    experiment["seed"] = seeds[0]
     fixed = {
         "student": {"initialization": "xavier_uniform"},
         "training": {"optimizer": "adam", "negative_samples": 1},
@@ -52,7 +60,10 @@ def prepare(config):
 
 
 def run(config, variant=None):
-    experiment = config["experiment"]
+    experiment = config["experiment"].copy()
+    seeds = experiment.pop("seeds", [experiment["seed"]])
+    if variant:
+        seeds = seeds[:1]
     study = experiment["name"] + "-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     artifacts = ROOT / config["output"]["artifacts_dir"] / study
     logs = ROOT / config["output"]["experiments_dir"] / study
@@ -66,17 +77,23 @@ def run(config, variant=None):
     teacher = None if variant == "bpr_mf" else load_teacher(config, data.shape)
     kinds = GEOMETRIES[variant] if variant else ("ii", "ui")
     neighborhoods = {kind: prepare_neighborhood(config, teacher, kind) for kind in kinds}
-    selected = {}
-    for name in variants:
-        selected[name] = fit_student(config, name, data, validation, teacher, neighborhoods,
-                                     artifacts / name, logs / name)
-    if variant:
-        return
+    runs = []
+    for seed in seeds:
+        print(f"Seed {seed}", flush=True)
+        folder = f"seed_{seed}" if len(seeds) > 1 else ""
+        models, output = artifacts / folder, logs / folder
+        current = dict(config, experiment=dict(experiment, seed=seed))
+        selected = {}
+        for name in variants:
+            selected[name] = fit_student(current, name, data, validation, teacher, neighborhoods,
+                                         models / name, output / name)
+        if variant:
+            return
+        selection = dict(seed=seed, main=selected)
+        (output / "selection.json").write_text(json.dumps(selection, indent=2, allow_nan=False))
+        runs.append((seed, models, output, selected))
 
-    selection = dict(main=selected)
-    (logs / "selection.json").write_text(json.dumps(selection, indent=2, allow_nan=False))
-
-    # Open test only after selecting the five student checkpoints.
+    # Open test only after selecting every checkpoint across all seeds.
     teacher_meta = json.loads((teacher_path(config) / "metadata.json").read_text())
     path = root / dataset["test"]
     if checksum(path) != teacher_meta["inputs_sha256"][path.name]:
@@ -84,18 +101,23 @@ def run(config, variant=None):
     seen = train + validation
     test = data.read(path, seen)
 
-    results = []
-    for name in variants:
-        tables = load_tables(artifacts / name, experiment["device"])
-        row = measure(config, name, tables, test, seen)
-        row["best_epoch"] = selected[name]["best_epoch"]
-        (logs / name / "test_metrics.json").write_text(json.dumps(row, indent=2))
-        results.append(row)
     rank = config["student"]["embedding_size"]
     svd = truncated_factors(*teacher, rank)
-    results.append(measure(config, "freedom", teacher, test, seen))
-    results.append(measure(config, f"svd_{rank}", svd, test, seen))
-    report(results, logs)
+    references = [measure(config, "freedom", teacher, test, seen),
+                  measure(config, f"svd_{rank}", svd, test, seen)]
+    students = []
+    for seed, models, output, selected in runs:
+        results = []
+        for name in variants:
+            tables = load_tables(models / name, experiment["device"])
+            row = measure(config, name, tables, test, seen)
+            row["best_epoch"] = selected[name]["best_epoch"]
+            (output / name / "test_metrics.json").write_text(json.dumps(row, indent=2))
+            results.append(row)
+            students.append(dict(seed=seed, **row))
+        report(results + references, output)
+    if len(seeds) > 1:
+        aggregate(students, references, logs)
 
 
 def measure(config, name, tables, test, seen):
